@@ -67,6 +67,30 @@ Push migrations naar remote:
 supabase db push --linked
 ```
 
+## Deploy op Netlify (webhooks live)
+
+Deze repo is geconfigureerd voor Netlify met:
+- statische site uit `public/`
+- server routes via `netlify/functions/api.js`
+- rewrites in `netlify.toml` voor `/api/*` en `/twilio/*`
+
+Stappen:
+1. Push naar GitHub.
+2. Maak in Netlify een site van de repo.
+3. Zet in Netlify Environment Variables minimaal:
+   - `STORAGE_PROVIDER=supabase`
+   - `SUPABASE_URL=...`
+   - `SUPABASE_SERVICE_ROLE_KEY=...`
+   - `RUNTIME_CONFIG_APP=LeadPilot`
+4. Redeploy.
+5. Test:
+   - `https://<jouw-site>.netlify.app/`
+   - `https://<jouw-site>.netlify.app/api/config`
+
+Webhook URLs:
+- `https://<jouw-site>.netlify.app/api/webhooks/incoming/<token>`
+- `https://<jouw-site>.netlify.app/twilio/voice/inbound`
+
 ## Telefoon flow met je eigen gsm-nummer
 
 Gebruik `Bel` in de CRM. Dit gebruikt altijd Twilio click-to-call:

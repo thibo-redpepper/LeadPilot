@@ -11,9 +11,13 @@ dotenv.config();
 const app = express();
 const PORT = process.env.PORT || 3000;
 app.set("trust proxy", true);
+const IS_SERVERLESS = Boolean(
+  process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.NETLIFY_LOCAL
+);
 
 const DEFAULT_STAGES = ["Leads", "Voicemail 1", "Voicemail 2", "Afspraak ingepland"];
-const DATA_DIR = path.join(__dirname, "data");
+const DATA_ROOT = IS_SERVERLESS ? path.join("/tmp", "beltool") : __dirname;
+const DATA_DIR = path.join(DATA_ROOT, "data");
 const LEADS_FILE = path.join(DATA_DIR, "leads.json");
 const PIPELINE_FILE = path.join(DATA_DIR, "pipeline.json");
 const WEBHOOKS_FILE = path.join(DATA_DIR, "webhooks.json");
@@ -47,10 +51,14 @@ const SUPABASE_TABLES = {
 let activeStorageProvider = STORAGE_PROVIDER === "supabase" ? "supabase" : "local";
 let supabase = null;
 let runtimeConfigByKey = {};
+let appInitializationPromise = null;
+let followupIntervalHandle = null;
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
-app.use(express.static(path.join(__dirname, "public")));
+if (!IS_SERVERLESS) {
+  app.use(express.static(path.join(__dirname, "public")));
+}
 
 function isSupabaseStorage() {
   return activeStorageProvider === "supabase" && Boolean(supabase);
@@ -3177,31 +3185,62 @@ app.post("/twilio/voice/inbound", (req, res) => {
   return res.send(twiml);
 });
 
-app.get("*", (req, res) => {
-  res.sendFile(path.join(__dirname, "public", "index.html"));
-});
+if (!IS_SERVERLESS) {
+  app.get("*", (req, res) => {
+    res.sendFile(path.join(__dirname, "public", "index.html"));
+  });
+}
 
-async function startServer() {
+async function initializeApp() {
   ensureStorage();
   await initializeStorageProvider();
   await initializeRuntimeConfig();
+}
+
+async function initializeAppOnce() {
+  if (appInitializationPromise) {
+    return appInitializationPromise;
+  }
+
+  appInitializationPromise = initializeApp().catch((error) => {
+    appInitializationPromise = null;
+    throw error;
+  });
+  return appInitializationPromise;
+}
+
+function startFollowupEngineInterval() {
+  if (IS_SERVERLESS || followupIntervalHandle) {
+    return;
+  }
+  const followupIntervalRaw = getConfigValue("FOLLOWUP_ENGINE_INTERVAL_MS", "300000");
+  const followupIntervalMs = Math.max(10000, Number.parseInt(String(followupIntervalRaw || "300000"), 10) || 300000);
+  followupIntervalHandle = setInterval(() => {
+    runFollowupEngineTick().catch((error) => {
+      console.error("Follow-up engine fout:", error?.message || error);
+    });
+  }, followupIntervalMs);
+}
+
+async function startServer() {
+  await initializeAppOnce();
+  startFollowupEngineInterval();
 
   app.listen(PORT, () => {
-    const followupIntervalRaw = getConfigValue("FOLLOWUP_ENGINE_INTERVAL_MS", "300000");
-    const followupIntervalMs = Math.max(
-      10000,
-      Number.parseInt(String(followupIntervalRaw || "300000"), 10) || 300000
-    );
-    setInterval(() => {
-      runFollowupEngineTick().catch((error) => {
-        console.error("Follow-up engine fout:", error?.message || error);
-      });
-    }, followupIntervalMs);
     console.log(`Mini CRM draait op http://localhost:${PORT} (storage: ${activeStorageProvider})`);
   });
 }
 
-startServer().catch((error) => {
-  console.error("Server startup mislukt:", error?.message || error);
-  process.exit(1);
-});
+module.exports = {
+  app,
+  initializeAppOnce,
+  startServer,
+  isServerless: IS_SERVERLESS
+};
+
+if (require.main === module) {
+  startServer().catch((error) => {
+    console.error("Server startup mislukt:", error?.message || error);
+    process.exit(1);
+  });
+}
