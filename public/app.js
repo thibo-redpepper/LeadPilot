@@ -371,6 +371,38 @@ function sleep(ms) {
   });
 }
 
+function extractWebhookTokenFromUrl(url) {
+  const value = String(url || "").trim();
+  if (!value) return "";
+  const parts = value.split("/");
+  return String(parts[parts.length - 1] || "").trim();
+}
+
+async function resolveWebhookId(webhook) {
+  if (webhook?.id) {
+    return webhook.id;
+  }
+
+  const response = await getJson("/api/webhooks");
+  const items = Array.isArray(response?.items) ? response.items : [];
+  const token = extractWebhookTokenFromUrl(webhook?.webhookUrl);
+  const byToken = token ? items.find((item) => item?.token === token) : null;
+  if (byToken?.id) {
+    return byToken.id;
+  }
+
+  const byNameSource = items.find(
+    (item) =>
+      String(item?.name || "").trim().toLowerCase() === String(webhook?.name || "").trim().toLowerCase() &&
+      String(item?.source || "").trim().toLowerCase() === String(webhook?.source || "").trim().toLowerCase()
+  );
+  if (byNameSource?.id) {
+    return byNameSource.id;
+  }
+
+  throw new Error("Webhook niet gevonden. Ververs de pagina en probeer opnieuw.");
+}
+
 function renderWebhooks(items) {
   if (!webhooksListEl) {
     return;
@@ -425,7 +457,8 @@ function renderWebhooks(items) {
 
     saveBtn.addEventListener("click", async () => {
       try {
-        await getJson(`/api/webhooks/${webhook.id}`, {
+        const webhookId = await resolveWebhookId(webhook);
+        await getJson(`/api/webhooks/${webhookId}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -460,7 +493,8 @@ function renderWebhooks(items) {
       const startedAt = new Date().toISOString();
       setWebhookStatus(`Luisteren op "${webhook.name}" gedurende 60s. Stuur nu een payload vanuit Zapier.`);
       try {
-        const event = await waitForWebhookEvent(webhook.id, startedAt, 60000);
+        const webhookId = await resolveWebhookId(webhook);
+        const event = await waitForWebhookEvent(webhookId, startedAt, 60000);
         if (!event) {
           setWebhookStatus(`Geen payload ontvangen op "${webhook.name}" binnen 60s.`, true);
         } else if (event.status === "error") {
@@ -484,7 +518,8 @@ function renderWebhooks(items) {
     rotateBtn.addEventListener("click", async () => {
       rotateBtn.disabled = true;
       try {
-        await getJson(`/api/webhooks/${webhook.id}/rotate`, { method: "POST" });
+        const webhookId = await resolveWebhookId(webhook);
+        await getJson(`/api/webhooks/${webhookId}/rotate`, { method: "POST" });
         setWebhookStatus("Webhook URL vernieuwd.");
         await refresh();
       } catch (error) {
@@ -501,7 +536,8 @@ function renderWebhooks(items) {
       }
       deleteBtn.disabled = true;
       try {
-        await deleteWebhookById(webhook.id);
+        const webhookId = await resolveWebhookId(webhook);
+        await deleteWebhookById(webhookId);
         setWebhookStatus(`Webhook "${webhook.name}" verwijderd.`);
         await refresh();
       } catch (error) {
