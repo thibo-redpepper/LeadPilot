@@ -39,6 +39,7 @@ const STORAGE_PROVIDER = String(process.env.STORAGE_PROVIDER || "local").trim().
 const SUPABASE_URL = String(process.env.SUPABASE_URL || "").trim();
 const SUPABASE_SERVICE_ROLE_KEY = String(process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
 const RUNTIME_CONFIG_APP = String(process.env.RUNTIME_CONFIG_APP || "LeadPilot").trim() || "LeadPilot";
+const REQUIRE_SUPABASE_IN_SERVERLESS = IS_SERVERLESS && STORAGE_PROVIDER === "supabase";
 const SUPABASE_TABLES = {
   LEADS: "leads",
   PIPELINE_STAGES: "pipeline_stages",
@@ -121,7 +122,11 @@ async function initializeStorageProvider() {
   }
 
   if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
-    console.error("Supabase opslag gevraagd, maar SUPABASE_URL of SUPABASE_SERVICE_ROLE_KEY ontbreekt. Val terug op lokale opslag.");
+    const message = "Supabase opslag gevraagd, maar SUPABASE_URL of SUPABASE_SERVICE_ROLE_KEY ontbreekt.";
+    if (REQUIRE_SUPABASE_IN_SERVERLESS) {
+      throw new Error(`${message} Serverless fallback naar lokale opslag is uitgeschakeld.`);
+    }
+    console.error(`${message} Val terug op lokale opslag.`);
     activeStorageProvider = "local";
     return;
   }
@@ -134,7 +139,11 @@ async function initializeStorageProvider() {
 
   const { error } = await client.from(SUPABASE_TABLES.LEADS).select("id").limit(1);
   if (error) {
-    console.error("Supabase opslag niet beschikbaar. Controleer het SQL schema. Val terug op lokale opslag.");
+    const message = "Supabase opslag niet beschikbaar. Controleer het SQL schema en credentials.";
+    if (REQUIRE_SUPABASE_IN_SERVERLESS) {
+      throw new Error(`${message} ${error.message || error}`);
+    }
+    console.error(`${message} Val terug op lokale opslag.`);
     console.error(error.message || error);
     activeStorageProvider = "local";
     return;
