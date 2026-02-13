@@ -1,0 +1,19 @@
+{
+  "name": "beltool-mini-crm",
+  "version": "1.0.0",
+  "description": "Mini CRM met lead stages en click-to-call",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "supabase:migrate-local": "node scripts/migrate-local-to-supabase.js",
+    "supabase:migrate-env": "node scripts/migrate-env-to-supabase.js",
+    "supabase:sync-edge-secrets": "node scripts/sync-edge-secrets.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.95.3",
+    "dotenv": "^16.6.1",
+    "express": "^4.21.2",
+    "twilio": "^5.10.5"
+  }
+}
